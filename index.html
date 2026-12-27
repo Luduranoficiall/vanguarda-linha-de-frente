@@ -146,6 +146,12 @@
       <div><b>Destruição:</b> casas, muros e barricadas quebram sob fogo e mudam o abrigo do mapa</div>
       <div><b>Drones:</b> a partir da Onda 2, drones explosivos caçam seus esquadrões — redes os derrubam</div>
     </div>
+    <p style="text-align:center;font-size:15px;margin:14px 0 4px">DIFICULDADE: &lt; <span id="difNome">MÉDIO</span> &gt;</p>
+    <p style="text-align:center;font-size:12.5px;opacity:.75;margin:0 0 10px">Troque com os botões abaixo ou com as setas do teclado. Fácil: inimigos com menos vida, dano e velocidade. Médio: o equilíbrio original. Difícil e Hard: inimigos mais fortes, rápidos e letais.</p>
+    <div style="display:flex;gap:10px;justify-content:center;margin-bottom:14px">
+      <button class="botao" id="difMenos" style="font-size:16px;padding:8px 22px">&#9664;</button>
+      <button class="botao" id="difMais" style="font-size:16px;padding:8px 22px">&#9654;</button>
+    </div>
     <button class="grande" id="btnComecar">Assumir o comando</button>
     <div class="assinatura">LUDURANOFICIALL — JOGO ORIGINAL DE ESTRATÉGIA EM TEMPO REAL</div>
   </div>
@@ -155,6 +161,7 @@
   <div class="caixa">
     <h1 id="fimTitulo">Vitória</h1>
     <p id="fimTexto"></p>
+    <p id="fimDif" style="font-weight:700;letter-spacing:.08em"></p>
     <button class="grande" id="btnDeNovo">Jogar de novo</button>
     <div class="assinatura">LUDURANOFICIALL</div>
   </div>
@@ -598,6 +605,27 @@ function acessorios(raiz, doJogador){
   }
 }
 let soldadoSeq = 0;
+/* ================= dificuldade ================= */
+const DIF_NOMES = ['FÁCIL', 'MÉDIO', 'DIFÍCIL', 'HARD'];
+const DIF_HP  = [0.7, 1, 1.3, 1.6];   // vida dos inimigos
+const DIF_DMG = [0.6, 1, 1.35, 1.7];  // dano dos inimigos nos seus soldados
+const DIF_SPD = [0.85, 1, 1.12, 1.25]; // velocidade dos inimigos
+let DIF = 1; // padrao: Medio, equilibrio original
+try { const d0 = parseInt(localStorage.getItem('vanguarda-dificuldade'), 10); if (d0 >= 0 && d0 <= 3) DIF = d0; } catch (e) {}
+function difNome(){ return DIF_NOMES[DIF]; }
+function refreshDifUI(){ const n = document.getElementById('difNome'); if (n) n.textContent = difNome(); }
+function setDif(n){
+  DIF = Math.max(0, Math.min(3, n|0));
+  try { localStorage.setItem('vanguarda-dificuldade', String(DIF)); } catch (e) {}
+  refreshDifUI();
+}
+addEventListener('keydown', e => {
+  const tela = document.getElementById('telaInicio');
+  if (!tela || tela.style.display === 'none') return;
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') setDif(DIF - 1);
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') setDif(DIF + 1);
+});
+
 function criaSoldado(faccao, chaveModelo){
   const fonte = fontesSoldado[chaveModelo] || fontesSoldado.a;
   const embrulho = new THREE.Group();          // posição/rotação no mundo
@@ -628,11 +656,11 @@ function criaSoldado(faccao, chaveModelo){
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
   proxy.position.y = 0.95; embrulho.add(proxy);
   const s = {
-    id: soldadoSeq++, faccao, hp: 100, hpMax: 100, estado: 'ativo', // ativo | caido | morto | resgatando | arrastado
+    id: soldadoSeq++, faccao, hp: faccao === 'inimigo' ? Math.round(100 * DIF_HP[DIF]) : 100, hpMax: faccao === 'inimigo' ? Math.round(100 * DIF_HP[DIF]) : 100, estado: 'ativo', // ativo | caido | morto | resgatando | arrastado
     grupo: embrulho, interno, proxy, mixer, acoes, animAtual: '',
     x: 0, z: 0, ang: 0, slot: null, slotGuar: null, predioGuar: null,
     alvo: null, alvoPredio: null, recargaTiro: rand(0, .5), tempoSemFogo: 99,
-    destino: null, velocidade: 3.6, esquadrão: null, deslocFormacao: { x: 0, z: 0 },
+    destino: null, velocidade: faccao === 'inimigo' ? 3.6 * DIF_SPD[DIF] : 3.6, esquadrão: null, deslocFormacao: { x: 0, z: 0 },
     tempoCaido: 0, resgatador: null, sendoArrastadoPor: null, ultimoDanoT: -9, vezesResgatado: 0,
     recuarAte: 0, proximaDecisao: rand(0, .4), coberturaAtual: 0, miraY: 1.35,
   };
@@ -777,7 +805,7 @@ let suprimentos = 200;
 function creditaSuprimentos(v){ suprimentos += v; atualizaHUDRecursos(); }
 function aplicaDano(s, dano, atacante){
   if (s.estado === 'morto' || s.estado === 'caido') return;
-  let d = dano;
+  let d = dano * (s.faccao === 'jogador' ? DIF_DMG[DIF] : 1);
   if (s.slotGuar) d *= 0.55;                       // prédio protege quem está dentro
   else if (s.slot) d *= (1 - s.slot.qualidade * 0.78);
   s.hp -= d; s.ultimoDanoT = tempoJogo; s.tempoSemFogo = 0;
@@ -1099,7 +1127,7 @@ function criaDrone(x, z){
     r.position.set(ox, 0.1, oz); g.add(r); rotores.push(r);
   }
   g.position.set(x, 8.5, z); scene.add(g);
-  const d = { grupo: g, rotores, x, z, y: 8.5, hp: 22, alvo: null, morto: false, balanco: rand(0, 6) };
+  const d = { grupo: g, rotores, x, z, y: 8.5, hp: Math.round(22 * DIF_HP[DIF]), alvo: null, morto: false, balanco: rand(0, 6) };
   drones.push(d); return d;
 }
 function danoArea(x, z, raio, danoMax, faccaoVitima){
@@ -1360,6 +1388,7 @@ function fimDeJogo(vitoria){
   document.getElementById('fimTexto').textContent = vitoria
     ? 'O QG inimigo foi tomado e a linha de frente empurrada até o norte do bairro. Seus esquadrões se viraram sozinhos: buscaram abrigo, resgataram feridos e seguraram cada rua.'
     : 'A base caiu ou os esquadrões foram perdidos. Reorganize as defesas, use mais os prédios e tente de novo, comandante.';
+  document.getElementById('fimDif').textContent = 'DIFICULDADE: ' + difNome();
   tela.style.display = 'flex';
 }
 
@@ -1648,6 +1677,9 @@ addEventListener('resize', () => {
   laco();
   window.__pronto = true;
 })();
+document.getElementById('difMenos').addEventListener('click', () => setDif(DIF - 1));
+document.getElementById('difMais').addEventListener('click', () => setDif(DIF + 1));
+refreshDifUI();
 document.getElementById('btnComecar').addEventListener('click', () => {
   garanteAudio();
   document.getElementById('telaInicio').style.display = 'none';
@@ -1661,9 +1693,11 @@ document.getElementById('btnComecar').addEventListener('click', () => {
 /* ================= API de teste ================= */
 window.__VANGUARDA = {
   get pronto(){ return !!window.__pronto; },
+  dif(n){ if (n !== undefined) setDif(n); return DIF; },
+  difInfo(){ return { dif: DIF, nome: difNome(), hpFac: DIF_HP[DIF], dmgFac: DIF_DMG[DIF], spdFac: DIF_SPD[DIF] }; },
   estado(){
     return {
-      fase, ondaAtual, suprimentos, tempoJogo,
+      fase, ondaAtual, suprimentos, tempoJogo, dificuldade: DIF, dificuldadeNome: difNome(),
       jogadores: esquadroesJ.map(eq => ({ nome: eq.nome, vivos: membrosVivos(eq).length,
         membros: eq.membros.map(m => ({ hp: Math.round(m.hp), estado: m.estado, x: Math.round(m.x), z: Math.round(m.z), abrigo: !!m.slot, guarnicao: !!m.slotGuar,
           dest: m.destino ? Math.round(m.destino.x) + ',' + Math.round(m.destino.z) : '-' })) })),
